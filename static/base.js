@@ -17,7 +17,7 @@ function buildSettingsPanel() {
                     <option value='serif'>瀏覽器預設</option>
                     <option value='"Noto Serif TC"'>思源宋體</option>
                     <option value='"Noto Sans TC"'>思源黑體</option>
-                    <option value='"LXGW WenKai Screen"'>霞鶩文楷</option>
+                    <option value='"LXGW WenKai"'>霞鶩文楷</option>
                 </select>
             </label>
             <label>大小
@@ -37,7 +37,7 @@ function buildSettingsPanel() {
             <details class="settings-about">
                 <summary>关于</summary>
                 <ul>
-                    <li>CBETA版本： v098_20251216</li>
+                    <li>CBETA版本： v0995_20261130</li>
                     <li>默認使用瀏覽器字體，選擇其餘字體將由網頁自動載入，無需安裝。</li>
                     <li>版寬／版高設有最小值限制，在較小螢幕上更改設定可能無法生效。</li>
                     <li>网站源碼：<a href="https://github.com/semio/cbeta-reader" target="_blank">GitHub</a>，歡迎提Issue或者<a href="mailto:semio@posteo.net">郵件交流</a></li>
@@ -75,7 +75,7 @@ const FONT_FALLBACKS = '"Jigmo", serif';
 const WEB_FONT_CSS = {
   "Noto Serif TC": "/static/fonts/noto-serif-tc/noto-serif-tc.css",
   "Noto Sans TC": "/static/fonts/noto-sans-tc/noto-sans-tc.css",
-  "LXGW WenKai Screen": "/static/fonts/lxgw-wenkai/lxgw-wenkai.css",
+  "LXGW WenKai": "/static/fonts/lxgw-wenkai/lxgw-wenkai.css",
   Jigmo: "/static/fonts/jigmo/jigmo.css",
 };
 const _loadedFontCSS = {};
@@ -218,6 +218,11 @@ document.addEventListener("click", function (e) {
 if (localStorage.getItem("fontFamily") && !localStorage.getItem("fontPreset")) {
   localStorage.setItem("fontPreset", localStorage.getItem("fontFamily"));
   localStorage.removeItem("fontFamily");
+}
+
+// Migrate old LXGW WenKai Screen font preset (family renamed to "LXGW WenKai")
+if (localStorage.getItem("fontPreset") === '"LXGW WenKai Screen"') {
+  localStorage.setItem("fontPreset", '"LXGW WenKai"');
 }
 
 applySettings();
