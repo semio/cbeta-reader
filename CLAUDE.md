@@ -38,6 +38,30 @@ After editing code, format with the appropriate tool:
 - Special characters defined in `<charDecl>` with Unicode mappings and PUA fallbacks
 - `gaiji-CB/` and `font/` directories contain custom character images/fonts
 
+## Web Fonts
+
+Self-hosted webfonts live in `static/fonts/<name>/` and are mapped in `WEB_FONT_CSS` (`static/base.js`); the CSS is loaded lazily when the reader selects that family. Each font is one CSS file plus hundreds of small `woff2` subsets (unicode-range split), so a page only downloads the glyphs it uses. `Jigmo` is always loaded as the fallback for gaiji/rare characters.
+
+- `lxgw-wenkai/` — 霞鶩文楷, built from `LXGWWenKai-Regular.ttf` **v1.530** (cn-font-split). Use the full SC+TC variant, not `LXGWWenKaiTC-*.ttf`: the TC-only build lacks ~1,000 characters that occur in the canon (虗, 嚩, 惒 …), which would fall back to Jigmo.
+- `jigmo/` — fallback font, also cn-font-split.
+- `noto-serif-tc/`, `noto-sans-tc/` — generated with fontsource, not cn-font-split.
+
+Regenerating a cn-font-split font:
+
+```bash
+npx cn-font-split run -i /path/to/Font.ttf -o /tmp/out --css.fontFamily "LXGW WenKai"
+rm -f static/fonts/lxgw-wenkai/*.woff2
+cp /tmp/out/*.woff2 static/fonts/lxgw-wenkai/
+sed 's|url("\./|url("/static/fonts/lxgw-wenkai/|g' /tmp/out/result.css \
+  > static/fonts/lxgw-wenkai/lxgw-wenkai.css
+```
+
+cn-font-split emits relative `url("./…")` paths, so the `sed` rewrites them to the absolute paths the site serves. `make static` (or `make build`) then syncs `static/` into `dist/`.
+
+**Check vertical metrics after regenerating** (needs `fonttools` + `brotli`): `vhea.ascent/descent` should be about ±UPM/2 (500/−500 for UPM 1000). The older "LXGW WenKai Screen" v1.501 build had inflated metrics (5085/−3090 at UPM 2048), making character boxes 4× too tall in 直排 (vertical-rl) mode; all 301 subsets had to be binary-patched. LXGW WenKai v1.530 is correct out of the box, but re-check if the source font changes.
+
+Renaming a font family also means updating the `<option>` and `WEB_FONT_CSS` in `static/base.js`, plus a `localStorage` migration for readers who saved the old preset (see the "LXGW WenKai Screen" → "LXGW WenKai" migration).
+
 ## XML Parsing: Known Hurdles & Solutions
 
 Issues encountered and resolved while building the TEI XML parser:
