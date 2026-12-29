@@ -11,12 +11,13 @@
     {% macro render_toc(entries) %}
     <ul>
     {% for entry in entries %}
-        <li>
+        <li{% if entry.inherited %} class="toc-context"{% endif %}>
+        {% if not entry.inherited %}
             <a href="{{ url_for('read_text', text_id=text_id, juan=entry.juan) }}{% if entry.anchor %}#{{ entry.anchor }}{% endif %}"
-               {% if entry.juan == juan %}class="toc-active"{% endif %}>
+               class="{% if entry.is_juan %}toc-juan-entry {% endif %}{% if entry.juan == juan %}toc-active{% endif %}">
                 {{ entry.text }}
-                {% if entry.anchor %}<span class="toc-juan">卷{{ entry.juan }}</span>{% endif %}
             </a>
+        {% endif %}
             {% if entry.children %}
                 {{ render_toc(entry.children) }}
             {% endif %}

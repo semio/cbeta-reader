@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from lxml import etree
 
@@ -21,7 +22,7 @@ class ParsedText:
     juan: int = 1
     body_html: str = ""
     doc_number: str = ""
-    mulu: list[dict[str, str]] = field(default_factory=list)
+    mulu: list[dict[str, str | bool]] = field(default_factory=list)
 
 
 def _get_char_map(header: etree._Element) -> dict[str, tuple[str, str]]:
@@ -209,23 +210,84 @@ def parse_xml(path: Path) -> ParsedText:
     if doc_num_el is not None and doc_num_el.text:
         result.doc_number = doc_num_el.text.strip()
 
-    # Extract mulu (table of contents entries)
-    for mulu in body.iter(f"{{{CB_NS}}}mulu"):
-        level = mulu.get("level", "1")
-        mulu_type = mulu.get("type", "")
-        text = _text_content(mulu, char_map)
-        if text:
-            result.mulu.append({"level": level, "type": mulu_type, "text": text})
+    # Extract mulu (table of contents entries) belonging to this juan
+    anchors: dict[etree._Element, str] = {}
+    result.mulu = _juan_mulu(body, char_map, anchors)
 
     # Convert body to HTML
-    result.body_html = _body_to_html(body, char_map)
+    result.body_html = _body_to_html(body, char_map, anchors)
     return result
 
 
-def _body_to_html(body: etree._Element, char_map: dict[str, tuple[str, str]]) -> str:
+def _juan_mulu(
+    body: etree._Element,
+    char_map: dict[str, tuple[str, str]],
+    anchors: dict[etree._Element, str],
+) -> list[dict[str, str | bool]]:
+    """Collect the mulu entries of a juan, flagging inherited ones.
+
+    CBETA repeats the enclosing section mulu (分/經/品 ...) at the top of every
+    juan file, before the juan <milestone>, so that each file reads on its own.
+    Those repeats belong to the previous juan — the section started there — so
+    they are returned with inherited=True instead of as sections of this juan
+    (e.g. T09n0278 世間淨眼品之一 would otherwise show up under both 卷一 and
+    卷二). Files without a juan milestone keep every entry.
+
+    Anchor ids are collected into `anchors` (element -> id) so the body renderer
+    emits exactly the same ids. mulu texts repeat within a file (e.g. several
+    品 each starting with 之一), so colliding ids get a counter suffix.
+    """
+    entries: list[dict[str, str | bool]] = []
+    juan_index = _juan_milestone_index(body)
+    counts: dict[str, int] = {}
+    for index, el in enumerate(body.iter()):
+        if not isinstance(el.tag, str):
+            continue
+        tag = etree.QName(el).localname
+        if tag != "mulu":
+            continue
+        text = _text_content(el, char_map)
+        if text:
+            counts[text] = counts.get(text, 0) + 1
+            anchor = f"mulu-{text}"
+            if counts[text] > 1:
+                anchor = f"{anchor}-{counts[text]}"
+            anchors[el] = anchor
+            entries.append(
+                {
+                    "level": el.get("level", "1"),
+                    "type": el.get("type", ""),
+                    "text": text,
+                    "anchor": anchor,
+                    "inherited": juan_index is not None and index < juan_index,
+                }
+            )
+    return entries
+
+
+def _juan_milestone_index(body: etree._Element) -> int | None:
+    """Position of the juan <milestone> in body.iter() order, if any."""
+    for index, el in enumerate(body.iter()):
+        if (
+            isinstance(el.tag, str)
+            and etree.QName(el).localname == "milestone"
+            and el.get("unit") == "juan"
+        ):
+            return index
+    return None
+
+
+def _body_to_html(
+    body: etree._Element,
+    char_map: dict[str, tuple[str, str]],
+    anchors: dict[etree._Element, str] | None = None,
+) -> str:
     """Convert TEI body to clean HTML."""
     parts: list[str] = []
-    state: dict[str, str | None] = {"pending_mulu": None}
+    state: dict[str, Any] = {
+        "pending_mulu": None,
+        "anchors": anchors or {},
+    }
     _walk_body(body, char_map, parts, state)
     return "".join(parts)
 
@@ -244,14 +306,14 @@ def _walk_body(
     el: etree._Element,
     char_map: dict[str, tuple[str, str]],
     parts: list[str],
-    state: dict[str, str | None],
+    state: dict[str, Any],
 ) -> None:
     tag = etree.QName(el.tag).localname if isinstance(el.tag, str) else ""
 
     # Emit pending mulu anchor before any block-level element (when not consumed by <head>)
-    if tag in ("p", "lg", "l", "byline", "item", "list") and state.get("pending_mulu"):
+    if tag in ("p", "lg", "l", "item", "list") and state.get("pending_mulu"):
         anchor_id = _escape_attr(str(state["pending_mulu"]))
-        parts.append(f'<span class="mulu-anchor" id="mulu-{anchor_id}"></span>')
+        parts.append(f'<span class="mulu-anchor" id="{anchor_id}"></span>')
         state["pending_mulu"] = None
 
     if tag == "lb":
@@ -262,14 +324,15 @@ def _walk_body(
             parts.append(f'<span class="pb" id="{_escape_attr(xml_id)}"></span>')
         return
     elif tag == "mulu":
-        # Track mulu text so the next block element or <head> gets an anchor
+        # Track the mulu anchor so the next block element or <head> gets it
         text = _text_content(el, char_map)
         if text:
             # Emit any unconsumed pending mulu before overwriting
             if state.get("pending_mulu"):
                 anchor_id = _escape_attr(str(state["pending_mulu"]))
-                parts.append(f'<span class="mulu-anchor" id="mulu-{anchor_id}"></span>')
-            state["pending_mulu"] = text
+                parts.append(f'<span class="mulu-anchor" id="{anchor_id}"></span>')
+            anchor = state["anchors"].get(el) or f"mulu-{text}"
+            state["pending_mulu"] = anchor
         for child in el:
             _walk_body(child, char_map, parts, state)
         return
@@ -283,7 +346,7 @@ def _walk_body(
         anchor = state.get("pending_mulu")
         if anchor:
             anchor_id = _escape_attr(anchor)
-            parts.append(f'<h3 id="mulu-{anchor_id}">')
+            parts.append(f'<h3 id="{anchor_id}">')
             state["pending_mulu"] = None
         else:
             parts.append("<h3>")
@@ -372,7 +435,16 @@ def _walk_body(
         if el.tail and el.tail.strip():
             parts.append(_escape(el.tail))
         return
-    elif tag in ("docNumber", "jhead", "jfoot", "juan"):
+    elif tag == "juan":
+        # cb:juan is a structural marker, but it also carries the mulu of the
+        # section this juan continues (e.g. T01n0001 卷3's level-3 entry), so
+        # harvest its mulu children before skipping it.
+        for child in el:
+            child_tag = etree.QName(child.tag).localname if isinstance(child.tag, str) else ""
+            if child_tag == "mulu":
+                _walk_body(child, char_map, parts, state)
+        return
+    elif tag in ("docNumber", "jhead", "jfoot"):
         return  # Skip redundant structural markers
     elif tag in ("div", "list"):
         for child in el:

@@ -9,11 +9,17 @@
     {% macro render_toc(entries) %}
     <ul class="toc-list">
     {% for entry in entries %}
-        <li>
-            <a href="{{ url_for('read_text', text_id=text_id, juan=entry.juan) }}{% if entry.anchor %}#{{ entry.anchor }}{% endif %}">
-                {% if entry.type %}{{ entry.type }}：{% endif %}{{ entry.text }}
-                <span class="toc-juan">卷{{ entry.juan }}</span>
+        <li{% if entry.inherited %} class="toc-context"{% endif %}>
+        {% if not entry.inherited %}
+            <a href="{{ url_for('read_text', text_id=text_id, juan=entry.juan) }}{% if entry.anchor %}#{{ entry.anchor }}{% endif %}"
+               {% if entry.is_juan %}class="toc-juan-entry"{% endif %}>
+                {% if entry.is_juan %}
+                    {{ entry.text }}
+                {% else %}
+                    {% if entry.type %}{{ entry.type }}：{% endif %}{{ entry.text }}
+                {% endif %}
             </a>
+        {% endif %}
             {% if entry.children %}
                 {{ render_toc(entry.children) }}
             {% endif %}

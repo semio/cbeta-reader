@@ -566,10 +566,20 @@ span.inline-note {
   font-weight: 600;
 }
 
-.toc-juan {
+/* Juan-level entry heading a group of mulu entries */
+.toc-body a.toc-juan-entry,
+.toc-list a.toc-juan-entry {
+  font-weight: 600;
+  font-size: 0.85em;
   color: var(--fg-secondary);
-  font-size: 0.8em;
-  margin-left: 0.3em;
+  margin-top: 0.3rem;
+}
+
+/* Section carried over from the previous juan: invisible, kept only so its
+   children stay indented at their real depth */
+.toc-body li.toc-context,
+.toc-list li.toc-context {
+  padding: 0;
 }
 
 .toc-toggle {

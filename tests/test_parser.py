@@ -1,11 +1,12 @@
 """Tests for the CBETA TEI XML parser."""
 
+from lxml import etree
+
 from cbeta_reader.parser import (
     _body_to_html,
     _get_char_map,
     parse_xml,
 )
-from lxml import etree
 
 TEI_NS = "http://www.tei-c.org/ns/1.0"
 CB_NS = "http://www.cbeta.org/ns/1.0"
@@ -110,7 +111,7 @@ class TestCharMap:
         </charDecl></encodingDesc>
         """)
         cm = _get_char_map(header)
-        assert cm["CB14694"][0] == "\U000266D7"
+        assert cm["CB14694"][0] == "\U000266d7"
         assert cm["CB14694"][1] == "[胎-ㄙ+口]"
 
     def test_pua_skipped_normal_unicode_found(self):
@@ -124,7 +125,7 @@ class TestCharMap:
         </charDecl></encodingDesc>
         """)
         cm = _get_char_map(header)
-        assert cm["CB99999"][0] == "\u4E00"
+        assert cm["CB99999"][0] == "\u4e00"
 
     def test_missing_char_renders_question_mark(self):
         body = _make_body('<p xml:id="p1">text<g ref="#MISSING"/>more</p>')
@@ -306,6 +307,24 @@ class TestBasicRendering:
         """)
         assert 'id="mulu-1節 別識八門"' in html
         assert 'id="mulu-1項 色聚"' in html
+
+    def test_mulu_inside_juan_gets_anchor(self):
+        """cb:juan is skipped, but a mulu inside it must still anchor the heading.
+
+        Matches T01n0001 卷3, where the continuing section's mulu sits inside
+        <cb:juan> and the next block is a translator byline.
+        """
+        html = _render("""
+        <cb:juan n="003" fun="open">
+            <cb:mulu n="003" type="卷"></cb:mulu>
+            <cb:mulu level="3">2</cb:mulu>
+            <cb:jhead><title>佛說長阿含經</title>卷第三</cb:jhead>
+        </cb:juan>
+        <byline cb:type="Translator">佛陀耶舍共竺佛念譯</byline>
+        <head>遊行經第二中</head>
+        """)
+        assert '<h3 id="mulu-2">遊行經第二中</h3>' in html
+        assert "佛陀耶舍共竺佛念譯" in html
 
     def test_head_without_mulu(self):
         html = _render("<head>長阿含經序</head>")
