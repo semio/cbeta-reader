@@ -7,12 +7,15 @@
 #   make list                # list available collections
 #   make clean               # remove dist/
 #   make clean-read          # remove only dist/read/ (keep static/index/404)
+#   make epub                # build EPUB ebooks (all collections)
+#   make epub COLLECTIONS="T X TX"  # EPUBs for specific collections
 
 COLLECTIONS ?=
 OUTPUT ?= dist
+EPUB_OUTPUT ?= build/epub
 PYTHON ?= uv run python
 
-.PHONY: static build list clean clean-read
+.PHONY: static build list epub clean clean-read
 
 static:
 	@echo "Syncing static files to $(OUTPUT)/static/..."
@@ -25,6 +28,9 @@ build:
 
 list:
 	$(PYTHON) generate.py --list
+
+epub:
+	$(PYTHON) -m cbeta_reader.ebook --collections $(COLLECTIONS) -o $(EPUB_OUTPUT)
 
 clean:
 	rm -rf $(OUTPUT)
