@@ -93,7 +93,7 @@ def _generate_404(out: Path) -> None:
 <body>
     <div style="max-width: var(--content-width); margin: 20vh auto; padding: 0 1rem; text-align: center;">
         <h1 style="font-size: 2rem; margin-bottom: 1rem;">此頁面不存在</h1>
-        <p style="color: var(--fg-secondary); margin-bottom: 2rem;">該經典尚未收錄或尚未上傳。</p>
+        <p style="color: var(--fg-secondary); margin-bottom: 2rem;">該經典尚未上傳。</p>
         <a href="/" style="color: var(--accent);">返回首頁</a>
     </div>
     <script src="/static/base.js"></script>
