@@ -648,6 +648,28 @@ def trim(font, covered):
     return font
 
 
+MERGE_DROP = ("GSUB", "GPOS", "GDEF", "vhea", "vmtx")
+
+
+def merge_fonts(fonts):
+    pieces = []
+    for index, font in enumerate(fonts):
+        # the FSung files disagree on these (GDEF/GSUB present in one, vertical
+        # metrics in another), which makes Merger trip; gaiji need outlines only
+        for tag in MERGE_DROP:
+            if tag in font:
+                del font[tag]
+        path = out / f"_piece{index}.ttf"
+        font.save(str(path))
+        pieces.append(str(path))
+    merged = io.BytesIO()
+    Merger().merge(pieces).save(merged)
+    for path in pieces:
+        Path(path).unlink()
+    merged.seek(0)
+    return TTFont(merged)
+
+
 def merge_subsets(family, wanted):
     # merge the subsets covering `wanted` and keep only those glyphs
     files, covered = [], set()
@@ -658,32 +680,33 @@ def merge_subsets(family, wanted):
             covered |= hit
     if not covered:
         return set(), None
-    pieces = []
+    fonts = []
     for name in files:
         source = TTFont(str(FONTS / family / name))
         source.flavor = None
-        path = out / f"_{name}.ttf"
-        source.save(str(path))
-        pieces.append(str(path))
-    merged = io.BytesIO()
-    Merger().merge(pieces).save(merged)
-    for path in pieces:
-        Path(path).unlink()
-    merged.seek(0)
-    return covered, trim(TTFont(merged), covered)
+        fonts.append(source)
+    return covered, trim(merge_fonts(fonts), covered)
 
 
 def build(stem, family, wanted):
-    # a full font found on this machine is sliced directly; otherwise the
-    # cn-font-split subsets are merged first
-    full = full_fonts.get(stem)
-    if full:
-        font = TTFont(full)
-        covered = wanted & set(font.getBestCmap() or {})
-        if covered:
-            return covered, trim(font, covered)
+    # installed full fonts are sliced first; whatever they miss comes from the
+    # cn-font-split subsets, and the pieces are merged into one face
+    pieces, covered = [], set()
+    for path in full_fonts.get(stem) or []:
+        font = TTFont(path)
+        hit = wanted & set(font.getBestCmap() or {})
+        if hit:
+            pieces.append(trim(font, hit))
+            covered |= hit
+    remaining = wanted - covered
+    if remaining:
+        more, font = merge_subsets(family, remaining)
+        if font is not None:
+            pieces.append(font)
+            covered |= more
+    if not pieces:
         return set(), None
-    return merge_subsets(family, wanted)
+    return covered, pieces[0] if len(pieces) == 1 else merge_fonts(pieces)
 
 
 covered, wenkai = build("wenkai", "lxgw-wenkai", chars)
@@ -708,10 +731,19 @@ for stem, font in (("wenkai", wenkai), ("gaiji", gaiji)):
 # Full fonts to slice instead of merging subsets, in the families the stylesheet
 # uses: LXGW WenKai Medium reads better on Kindle, where an embedded font's
 # weight cannot be adjusted. Resolved through fontconfig, so a font installed
-# under ~/.local/share/fonts is enough.
+# under ~/.local/share/fonts is enough. Gaiji: Jigmo, or 全宋體 (FSung) if that
+# is what the machine has — FSung-2 holds the extensions past the BMP and
+# FSung-p the rest.
 _FONT_SOURCES = (
-    ("wenkai", "LXGW WenKai:style=Medium", "LXGW WenKai"),
-    ("gaiji", "Jigmo:style=Regular", "Jigmo"),
+    ("wenkai", (("LXGW WenKai:style=Medium", "LXGW WenKai"),)),
+    (
+        "gaiji",
+        (
+            ("Jigmo:style=Regular", "Jigmo"),
+            ("FSung\\-2", "FSung-2"),
+            ("FSung\\-p", "FSung-p"),
+        ),
+    ),
 )
 
 
@@ -745,13 +777,19 @@ def _build_book_fonts(chars: set[str], workdir: Path) -> dict[str, dict[str, byt
     calibre-debug is not installed.
     """
     if not shutil.which("calibre-debug"):
+        print("  calibre-debug not found; run `sudo dnf install calibre`")
         return None
     script = workdir / "book_fonts.py"
     script.write_text(_BOOK_FONTS_SCRIPT, encoding="utf-8")
     chars_file = workdir / "chars.txt"
     chars_file.write_text("".join(sorted(chars)), encoding="utf-8")
     sources_file = workdir / "sources.json"
-    sources = {stem: _installed_font(query, expected) for stem, query, expected in _FONT_SOURCES}
+    sources = {
+        stem: [
+            path for query, expected in candidates if (path := _installed_font(query, expected))
+        ]
+        for stem, candidates in _FONT_SOURCES
+    }
     sources_file.write_text(json.dumps(sources), encoding="utf-8")
     result = subprocess.run(
         [
@@ -797,7 +835,7 @@ def _font_assets(chars: set[str], ext: str) -> FontAssets:
     """Fonts for one book: merged WenKai + Jigmo, or range subsets without calibre."""
     fonts = _cached_book_fonts("".join(sorted(chars)))
     if fonts is None:
-        print("  calibre-debug not found; falling back to Jigmo range subsets")
+        print("  font subsetting unavailable; falling back to Jigmo range subsets")
         return _range_assets(chars)
     font_css: list[str] = []
     manifest: list[str] = []

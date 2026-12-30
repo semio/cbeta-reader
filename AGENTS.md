@@ -62,6 +62,30 @@ cn-font-split emits relative `url("./…")` paths, so the `sed` rewrites them to
 
 Renaming a font family also means updating the `<option>` and `WEB_FONT_CSS` in `static/base.js`, plus a `localStorage` migration for readers who saved the old preset (see the "LXGW WenKai Screen" → "LXGW WenKai" migration).
 
+## Ebooks (EPUB / AZW3)
+
+`cbeta_reader/ebook.py` builds one EPUB 3 per text: one XHTML per juan, `nav.xhtml` (EPUB 3 nav) plus an NCX fallback, inline notes as real footnotes (`noteref` → `aside`), and the same mulu anchors and TOC nesting as the site. AZW3 is optional and goes through calibre.
+
+```bash
+uv run python -m cbeta_reader.ebook T10n0293            # EPUB -> build/epub/T/T10n0293.epub
+uv run python -m cbeta_reader.ebook T10n0293 --azw3    # EPUB + AZW3
+uv run python -m cbeta_reader.ebook --collections T X  # whole collections
+make epub COLLECTIONS="T X"                            # same, via make
+```
+
+Flags: `--vertical` (Kobo / Apple Books; Kindle ignores `writing-mode`), `--azw3`, `-o/--output`, `-j/--jobs`.
+
+### Fonts
+
+A book's fonts are sliced down to the glyphs it actually uses (~0.35 KB per unique character) and embedded as one face per family — woff2 in the EPUB, TTF in the AZW3, since calibre's MOBI writer ignores woff2. The full fonts come from the system via fontconfig (`fc-match`), so *they have to be installed*; the cn-font-split subsets in `static/fonts/` are only a fallback.
+
+- **Body — LXGW WenKai Medium**, queried as `LXGW WenKai:style=Medium` (full SC+TC v1.530, e.g. `~/.local/share/fonts/lxgw-wenkai/`). Medium, not Regular: Kindle won't adjust the weight of an embedded font and Regular reads too thin. Change the query in `_FONT_SOURCES` to `style=Regular` to switch.
+- **Gaiji — Jigmo, or FSung-全宋體**: whichever is installed, `Jigmo:style=Regular` or FSung's `FSung-2` (extensions past the BMP) plus `FSung-p` (the rest). Anything neither source covers is reported as uncovered rather than dropped.
+
+The slicing runs in `calibre-debug`, which ships the fontTools/brotli that calibre carries (`sudo dnf install calibre`). Without calibre the fonts can't be merged: the EPUB falls back to the Jigmo `unicode-range` subsets in `static/fonts/jigmo/` (larger, and unreliable on Kindle) and the AZW3 is skipped.
+
+Rare characters are wrapped in `<span class="gaiji">` and switched by `span.gaiji { font-family: "CBETA Gaiji" }` instead of `unicode-range`, which Kindle handles unreliably.
+
 ## XML Parsing: Known Hurdles & Solutions
 
 Issues encountered and resolved while building the TEI XML parser:
